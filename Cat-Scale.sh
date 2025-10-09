@@ -2,13 +2,13 @@
 # Updated by Austin Pasquel
 # Last Updated: 4/22/2025
 # Forked off of version 1.3.1. 
-# Change Log: Formating issues & command options updated
+# Change Log: Formating issues, removed depricated options, added -a (All) flag
 #
 # Original FSecureLABS latest public release available at https://github.com/FSecureLABS/LinuxCatScale
 #
 # Instructions:
 # 1. Ensure the script is executable, run "chmod +x <script_name>"
-# 2. Run with Sudo privileges, "sudo ./<script_name>"
+# 2. Run with Sudo/Root privileges, "sudo ./<script_name>"
 #
 # What this script does:
 #  - Collects volatile data such as running processes and network connections
@@ -17,7 +17,7 @@
 #  - Collects log data from /var/log (contains security and application logs)
 #  - Creates and records SHA1 cryptographic hashes of binary files
 # The script does this by executing local binaries on your system. It does not install or drop any binaries on your system or change configurations. 
-# This script may alter forensic artefacts, it is not recommended where evidence preservation is important.
+# This script may alter forensic artifacts, it is not recommended where evidence preservation is important.
 #
 ######################################################################################################
 ############################################ Global Variables ########################################
