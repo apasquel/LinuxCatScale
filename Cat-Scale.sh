@@ -38,6 +38,14 @@ EOF
 }
 
 All = false
+FAST=FALSE
+
+# Handle --fast or -k flag early
+if [ "$1" = "--fast" ] || [ "$1" = "-k" ]; then
+    FAST=TRUE
+    shift
+fi
+
 
 while getopts "d:f:o:p:h:a" OPTION
 do
@@ -91,8 +99,108 @@ OUTDIR=${OUTDIR:-catscale_out}
 oscheck=$(find /etc ! -path /etc -prune -name "*release*" -print0 | xargs -0 cat 2>/dev/null | tr [:upper:] [:lower:])
 osid=''
 uname=''
+# DISTRO detection variables
+DISTRO_FAMILY=""
+DISTRO_NAME=""
+DISTRO_VERSION=""
+#Package Manager Detection
+PACKAGE_MANAGER=""
+PACKAGE_MANAGER_VERSION=""
+
+
 
 ######################################################################################################
+# Function to detect OS and distro family
+detect_os() {
+    # Try /etc/os-release first (standard since ~2011)
+    if [ -f /etc/os-release ]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        local os_id="${ID:-}"
+        local os_id_like="${ID_LIKE:-}"
+        local os_pretty="${PRETTY_NAME:-}"
+
+        if [ "$os_id" = "ubuntu" ] || [ "$os_id" = "debian" ] || [ "$os_id" = "linuxmint" ]            || [ "$os_id" = "elementary" ] || [ "$os_id" = "kali" ] || [ "$os_id" = "parrot" ]; then
+            DISTRO_FAMILY="debian"
+            DISTRO_NAME="$os_id"
+        elif [ "$os_id" = "rhel" ] || [ "$os_id" = "centos" ] || [ "$os_id" = "fedora" ]              || [ "$os_id" = "rocky" ] || [ "$os_id" = "almalinux" ] || [ "$os_id" = "oraclelinux" ]              || [ "$os_id" = "scientific" ]; then
+            DISTRO_FAMILY="rhel"
+            DISTRO_NAME="$os_id"
+        elif [ "$os_id" = "alpine" ]; then
+            DISTRO_FAMILY="alpine"
+            DISTRO_NAME="$os_id"
+        elif [ "$os_id" = "arch" ] || [ "$os_id" = "manjaro" ] || [ "$os_id" = "endeavour" ]              || [ "$os_id" = "garuda" ]; then
+            DISTRO_FAMILY="arch"
+            DISTRO_NAME="$os_id"
+        elif [ "$os_id" = "solaris" ]; then
+            DISTRO_FAMILY="solaris"
+            DISTRO_NAME="$os_id"
+        else
+            if echo "$os_id_like" | grep -qi "debian"; then
+                DISTRO_FAMILY="debian"
+                DISTRO_NAME="${os_id:-generic}"
+            elif echo "$os_id_like" | grep -qi "rhel\|centos\|fedora"; then
+                DISTRO_FAMILY="rhel"
+                DISTRO_NAME="${os_id:-generic}"
+            else
+                DISTRO_FAMILY="generic"
+                DISTRO_NAME="${os_id:-unknown}"
+            fi
+        fi
+
+        if [ -n "$VERSION_ID" ]; then
+            DISTRO_VERSION="$VERSION_ID"
+        fi
+
+        if [ -z "$DISTRO_NAME" ] || [ "$DISTRO_NAME" = "unknown" ]; then
+            DISTRO_NAME="$os_pretty"
+            DISTRO_NAME=$(echo "$DISTRO_NAME" | sed 's/^"//;s/"$//')
+        fi
+
+        echo "Detected OS: $DISTRO_NAME ($DISTRO_FAMILY family, version: $DISTRO_VERSION)"
+        return 0
+    fi
+
+    if which lsb_release &>/dev/null; then
+        local lsb_info=$(lsb_release -a 2>/dev/null)
+        echo "Detected OS (lsb_release): $lsb_info"
+        DISTRO_FAMILY="generic"
+        DISTRO_NAME="$lsb_info"
+        return 0
+    fi
+
+    for release_file in /etc/redhat-release /etc/os-release /etc/debian-version /etc/SuSE-release; do
+        if [ -f "$release_file" ]; then
+            case "$release_file" in
+                /etc/redhat-release)
+                    DISTRO_FAMILY="rhel"
+                    DISTRO_NAME=$(cat "$release_file" 2>/dev/null | head -1)
+                    ;;
+                /etc/debian-version)
+                    DISTRO_FAMILY="debian"
+                    DISTRO_NAME="debian $(cat "$release_file" 2>/dev/null)"
+                    ;;
+                /etc/SuSE-release)
+                    DISTRO_FAMILY="rhel"
+                    DISTRO_NAME=$(grep "^VERSION=" /etc/SuSE-release 2>/dev/null | cut -d= -f2)
+                    ;;
+                /etc/os-release)
+                    # Already handled above, but just in case
+                    DISTRO_FAMILY="generic"
+                    ;;
+            esac
+            DISTRO_VERSION=$(grep -o '[0-9]\+\.[0-9]\+' <<< "$DISTRO_NAME" | head -1)
+            echo "Detected OS (release file): $release_file - $DISTRO_NAME"
+            return 0
+        fi
+    done
+
+    DISTRO_FAMILY="generic"
+    DISTRO_NAME="$(uname -s) $(uname -r)"
+    echo "Detected OS (fallback): $DISTRO_NAME"
+    return 1
+}
+
 ########################################### FUNCTIONS ################################################
 ######################################################################################################
 
@@ -761,9 +869,10 @@ end_collection(){ #Production
 
 amiroot
 starttheshow
+detect_os
 
-case $oscheck in
-	*ubuntu*|*debian*)
+case $DISTRO_FAMILY in
+	debian)
 		#Ubuntu/Debian
 		{
 	
@@ -806,7 +915,7 @@ case $oscheck in
 			
 		} 2>> $OUTROOT/$OUTDIR/$OUTFILE-console-error-log.txt
 		;;
-	*"red hat"*|*rhel*|*fedora*|*centos*)
+	rhel)
 		#Red Hat\Centos\Fedora
 		{
 			
@@ -848,7 +957,7 @@ case $oscheck in
 			
 		} 2>> $OUTROOT/$OUTDIR/$OUTFILE-console-error-log.txt
 		;;
-	*sunos*|*solaris*)
+	solaris)
 		#SunOS/Solaris
 		{
 			
