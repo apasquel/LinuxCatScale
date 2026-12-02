@@ -312,6 +312,11 @@ get_hidden_home_files(){ #Production
 # Get root directory find timeline functions
 #
 get_find_timeline(){ #Production
+
+	if [ "$FAST" = "TRUE" ]; then
+	 echo "      (timeline generation skipped in fast mode)"
+	 return
+	fi
 	
 	{
 		echo "Inode,Hard link Count,Full Path,Last Access,Last Modification,Last Status Change,File Creation,User,Group,File Permissions,File Size(bytes)"
@@ -683,6 +688,10 @@ get_systeminfo_Solaris(){ #Production
 # Get Docker and Virtual machine info
 #
 get_docker_info(){ #Testing
+	if [ "$FAST" = "TRUE" ]; then
+	 echo "      (Docker info skipped in fast mode)"
+	 return
+	fi
 	if which docker &>/dev/null; then
 		echo "      Collecting Docker info..."
 		docker container ls --all --size > $OUTROOT/$OUTDIR/Docker/$OUTFILE-docker-container-ls-all-size.txt
@@ -743,7 +752,11 @@ get_docker_info(){ #Testing
 #
 get_packageinfo_GNU(){ #Production
 
-	echo "      Collecting installed package info..."
+	if [ "$FAST" = "TRUE" ]; then
+	 echo "      (package listing skipped in fast mode)"
+	 return
+	fi
+	 echo "      Collecting installed package info..."
 	if which dpkg &>/dev/null; then
 		dpkg --list > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-deb-packages.txt
 	elif which zypper &>/dev/null; then
@@ -755,7 +768,11 @@ get_packageinfo_GNU(){ #Production
 }
 get_packageinfo_Solaris(){ #Production
 
-	echo "      Collecting installed package info..."
+	if [ "$FAST" = "TRUE" ]; then
+	 echo "      (package listing skipped in fast mode)"
+	 return
+	fi
+	 echo "      Collecting installed package info..."
 	pkginfo > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-solaris-packages.txt
 	}
 
@@ -775,7 +792,11 @@ LOG_PATHS[generic]="/var/log"
 #
 vrfy_packageinfo_GNU(){ #Production
 
-	echo "      Verifying installed package info... can take some time"
+	if [ "$FAST" = "TRUE" ]; then
+	 echo "      (package verification skipped in fast mode)"
+	 return
+	fi
+	 echo "      Verifying installed package info... can take some time"
 	if which dpkg &>/dev/null; then
 		dpkg -V > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-deb-package-verify.txt
 	else 
@@ -785,7 +806,11 @@ vrfy_packageinfo_GNU(){ #Production
 }
 vrfy_packageinfo_Solaris(){ #Production
 
-	echo "      Verifying installed package info...  can take some time"
+	if [ "$FAST" = "TRUE" ]; then
+	 echo "      (package verification skipped in fast mode)"
+	 return
+	fi
+	 echo "      Verifying installed package info...  can take some time"
 	pkg verify -v > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-solaris-package-verify.txt
 	
 }
@@ -849,6 +874,10 @@ get_cron_Solaris(){ #Production
 #
 get_executables(){ #Production
 
+	if [ "$FAST" = "TRUE" ]; then
+	 echo "      (executable hashing skipped in fast mode)"
+	 return
+	fi
     find / -xdev -type f -perm -o+rx -print0 | xargs -0 sha1sum > $OUTROOT/$OUTDIR/Misc/$OUTFILE-exec-perm-files.txt
 
 }
@@ -858,13 +887,19 @@ get_executables(){ #Production
 #
 get_suspicios_data(){ #Production
 
-	#Find files in dev dir directory. Not common. Might be empty if none found
-	find /dev/ -type f -print0 | xargs -0 file 2>/dev/null > $OUTROOT/$OUTDIR/Misc/$OUTFILE-dev-dir-files.txt
-	#If no found there will be single entry with d41d8cd98f00b204e9800998ecf8427e - 
-	find /dev/ -type f -print0 | xargs -0 sha1sum > $OUTROOT/$OUTDIR/Misc/$OUTFILE-dev-dir-files-hashes.txt
+	if [ "$FAST" = "TRUE" ]; then
+	 # In fast mode, skip broad hashing of dev files but still check Setuid/Setguid binaries
+	 echo "      (dev file hashing skipped in fast mode, checking Setuid/Setguid binaries)"
+	 find / -xdev -type f \( -perm -04000 -o -perm -02000 \) > $OUTROOT/$OUTDIR/Misc/$OUTFILE-Setuid-Setguid-tools.txt
+	 return
+	fi
+	 #Find files in dev dir directory. Not common. Might be empty if none found
+	 find /dev/ -type f -print0 | xargs -0 file 2>/dev/null > $OUTROOT/$OUTDIR/Misc/$OUTFILE-dev-dir-files.txt
+	 #If no found there will be single entry with d41d8cd98f00b204e9800998ecf8427e - 
+	 find /dev/ -type f -print0 | xargs -0 sha1sum > $OUTROOT/$OUTDIR/Misc/$OUTFILE-dev-dir-files-hashes.txt
 
-	#Find potential privilege escalation binaries/modifications (all Setuid Setguid binaries)
-	find / -xdev -type f \( -perm -04000 -o -perm -02000 \) > $OUTROOT/$OUTDIR/Misc/$OUTFILE-Setuid-Setguid-tools.txt
+	 #Find potential privilege escalation binaries/modifications (all Setuid Setguid binaries)
+	 find / -xdev -type f \( -perm -04000 -o -perm -02000 \) > $OUTROOT/$OUTDIR/Misc/$OUTFILE-Setuid-Setguid-tools.txt
 }
 
 #
