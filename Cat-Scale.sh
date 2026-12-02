@@ -26,13 +26,14 @@
 function usage {
 cat << EOF
 
-Usage: sudo $0 [ -a ] [ -d OUTDIR ] [ -f OUTFILE ] [ -o OUTROOT ] [ -p OUTFILE_PREFIX ]
+Usage: sudo $0 [ -a ] [ -d OUTDIR ] [ -f OUTFILE ] [ -o OUTROOT ] [ -p OUTFILE_PREFIX ] [ -z COMPRESSION_LEVEL ]
 
  -a	All, Optional, Sets the flag to verify all install packages. Only use when connected to the internet. 
  -d	OUTDIR, Optional, Directory where output will be staged while running CatScale. Overwrites default, which is "catscale_out" 
  -f	OUTFILE, Optional, Name of resultant archive file created by CatScale (.tar.gz will be appended by the script). Overwrites default, which has the format of "catscale_<Hostname>-<DateAndTime>"
  -o	OUTROOT, Optional, Root directory/filesystem for output to be saved. Overwrites default, which is set to current directory script is running from, $(pwd). 
  -p	OUTFILE_PREFIX, Optional, Prefix to use for archive file. Overwrites default, which is "catscale_"
+ -z	COMPRESSION_LEVEL, Optional, Gzip compression level for output archives (1=fastest/large, 9=slowest/smallest, default=6)
 
 EOF
 }
@@ -47,7 +48,7 @@ if [ "$1" = "--fast" ] || [ "$1" = "-k" ]; then
 fi
 
 
-while getopts "d:f:o:p:h:a" OPTION
+while getopts "d:f:o:p:h:a-z:" OPTION
 do
     case $OPTION in
         h)
@@ -68,6 +69,14 @@ do
             ;;
         a)
             All=true
+            ;;
+
+        z)
+            COMPRESSION_LEVEL=$OPTARG
+            if ! [[ "$COMPRESSION_LEVEL" =~ ^-?[1-9]$ ]]; then
+                echo "Invalid compression level: $OPTARG (must be -1 to -9)"
+                exit 1
+            fi
             ;;
 
         *)
@@ -107,7 +116,25 @@ DISTRO_VERSION=""
 PACKAGE_MANAGER=""
 PACKAGE_MANAGER_VERSION=""
 
+# Compression level for tar.gz (1=fastest/large, 9=slowest/smallest, default=6)
+COMPRESSION_LEVEL=6
 
+#
+# Consistent journalctl collection where systemd available
+#
+get_logs_journalctl() {
+    # Consistent journalctl collection where systemd available
+    if which systemctl &>/dev/null && systemctl --version &>/dev/null; then
+        echo "      Collecting journalctl logs..."
+        journalctl -n 5000 --no-pager \
+            > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-journalctl.txt 2>/dev/null
+        if [ ! -s $OUTROOT/$OUTDIR/System_Info/$OUTFILE-journalctl.txt ]; then
+            echo "      (journalctl produced no output, perhaps no journal entries)"
+        fi
+    else
+        echo "      journalctl/systemd not available, skipping"
+    fi
+}
 
 ######################################################################################################
 # Function to detect OS and distro family
@@ -277,7 +304,7 @@ starttheshow(){ #Production
 #
 get_hidden_home_files(){ #Production
 
- grep -v "/nologin\|/sync\|/false" /etc/passwd | cut -f6 -d ':' | xargs -I {} find {} ! -path {} -prune -type f -name .\* -print0 | xargs -0 tar -czvf $OUTROOT/$OUTDIR/User_Files/hidden-user-home-dir.tar.gz  > $OUTROOT/$OUTDIR/User_Files/hidden-user-home-dir-list.txt
+ grep -v "/nologin\|/sync\|/false" /etc/passwd | cut -f6 -d ':' | xargs -I {} find {} ! -path {} -prune -type f -name .\* -print0 | xargs -0 tar -zcvf $OUTROOT/$OUTDIR/User_Files/hidden-user-home-dir.tar.gz  > $OUTROOT/$OUTDIR/User_Files/hidden-user-home-dir-list.txt
 
 }
 
@@ -469,10 +496,10 @@ get_config_GNU(){ #Production
 	files="( -iname yum* -o -iname apt* -o -iname hosts* -o -iname passwd \
 	-o -iname sudoers* -o -iname cron* -o -iname ssh* -o -iname rc* -o -iname systemd* -o -iname anacron  \
 	-o -iname inittab -o -iname init.d -o -iname profile* -o -iname bash* )"
-    find /etc/ -type f $files -print0 | xargs -0 tar -czvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files.tar.gz 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files-list.txt
+    find /etc/ -type f $files -print0 | xargs -0 tar -zcvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files.tar.gz 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files-list.txt
     
     # Get files that were modified in the last 90 days, collect all files, including symbolic links
-    find /etc/ -type f -mtime -90 -print0 | xargs -0 tar -czvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files.tar.gz --dereference --hard-dereference 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files-list.txt
+    find /etc/ -type f -mtime -90 -print0 | xargs -0 tar -zcvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files.tar.gz --dereference --hard-dereference 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files-list.txt
 	
 }
 
@@ -482,10 +509,10 @@ get_config_Solaris(){ #Production
 	files="( ( -iname yum* -o -iname apt* -o -iname hosts* -o -iname passwd \
 	-o -iname sudoers* -o -iname cron* -o -iname ssh* -o -iname rc* -o -iname systemd* -o -iname anacron  \
 	-o -iname inittab -o -iname init.d -o -iname profile* -o -iname bash* ) -a ( -type f -o -type d ) )"
-	find /etc/ $files -print0 | xargs -0 tar -czvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files.tar.gz 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files-list.txt
+	find /etc/ $files -print0 | xargs -0 tar -zcvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files.tar.gz 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-key-files-list.txt
     
     # Get files that were modified in the last 90 days, collect all files, including symbolic links
-    find /etc/ -mtime -90 -print0 | xargs -0 tar -czvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files.tar.gz 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files-list.txt
+    find /etc/ -mtime -90 -print0 | xargs -0 tar -zcvf $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files.tar.gz 2>/dev/null > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-etc-modified-files-list.txt
 	
 }
 
@@ -509,20 +536,28 @@ get_logs_GNU(){ #Production
 	
 	echo "      Collecting Historic Logon information(wtmp)..."
 	find /var/log -maxdepth 1 -type f -name "wtmp*" -exec last -Faiwx -f {} \; > $OUTROOT/$OUTDIR/Logs/$OUTFILE-last-wtmp.txt
-	
-	echo "      Collecting lastlog..."
-	lastlog > $OUTROOT/$OUTDIR/Logs/$OUTFILE-lastlog.txt
+		echo "      Collecting lastlog..."
+if which lastlog &>/dev/null; then
+		lastlog > $OUTROOT/$OUTDIR/Logs/$OUTFILE-lastlog.txt
+else
+		echo "      (lastlog not available, skipping)"
+fi
 
 	echo "      Checking passwd integrity"
 	pwck -r > $OUTROOT/$OUTDIR/Logs/$OUTFILE-passwd-check.txt
 
 	#Collect all files in in /var/log folder.
 	echo "      Collecting /var/log/ folder..."
-	tar -czvf $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log.tar.gz --dereference --hard-dereference --sparse /var/log > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log-list.txt
+	local log_dirs="${LOG_PATHS[$DISTRO_FAMILY]:-/var/log}"
+	tar -zcvf $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log.tar.gz --dereference --hard-dereference --sparse $log_dirs > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log-list.txt
 
-	#Collect all files in in /var/crash folder.
+	#Collect all files in in /var/crash folder (only if mapped).
 	echo "      Collecting /var/crash/ folder..."
-    tar -czvf $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash.tar.gz --dereference --hard-dereference --sparse /var/crash > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash-list.txt
+	if [[ " ${LOG_PATHS[$DISTRO_FAMILY]} " == *" /var/crash "* ]]; then
+		tar -zcvf $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash.tar.gz --dereference --hard-dereference --sparse /var/crash > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash-list.txt
+	else
+		echo "      (/var/crash not mapped for this distro family)"
+	fi
 	
 }
 get_logs_Solaris(){ #Production
@@ -541,15 +576,24 @@ get_logs_Solaris(){ #Production
 
 	#Collect all files in in /var/log folder.
 	echo "      Collecting /var/log/ folder..."
-	find /var/log -type f -print0 | xargs -0 tar -czfv $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log.tar.gz > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log-list.txt
+	local log_dirs="${LOG_PATHS[$DISTRO_FAMILY]:-/var/log}"
+	find $log_dirs -type f -print0 | xargs -0 tar -czfv $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log.tar.gz > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-log-list.txt
 	
-	#Collect all files in in /var/adm folder.
+	#Collect all files in in /var/adm folder (only if mapped).
 	echo "      Collecting /var/adm/ folder..."
-	find /var/adm -type f -print0 | xargs -0 tar -czfv $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-adm.tar.gz  > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-adm-list.txt
+	if [[ " ${LOG_PATHS[$DISTRO_FAMILY]} " == *" /var/adm "* ]]; then
+		find /var/adm -type f -print0 | xargs -0 tar -czfv $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-adm.tar.gz  > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-adm-list.txt
+	else
+		echo "      (/var/adm not mapped for this distro family)"
+	fi
 
-	#Collect all files in in /var/crash folder.
+	#Collect all files in in /var/crash folder (only if mapped).
 	echo "      Collecting /var/crash/ folder..."
-	find /var/crash -type f -print0 | xargs -0 tar -czfv $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash.tar.gz  > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash-list.txt
+	if [[ " ${LOG_PATHS[$DISTRO_FAMILY]} " == *" /var/crash "* ]]; then
+		find /var/crash -type f -print0 | xargs -0 tar -czfv $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash.tar.gz  > $OUTROOT/$OUTDIR/Logs/$OUTFILE-var-crash-list.txt
+	else
+		echo "      (/var/crash not mapped for this distro family)"
+	fi
 
 }
 
@@ -560,7 +604,7 @@ get_logs_Solaris(){ #Production
 get_sshkeynhosts(){ #Production
 	
 	echo "      Collecting .ssh folder..."
-	find / -xdev -type d -name .ssh -print0 | xargs -0 tar -czvf $OUTROOT/$OUTDIR/Process_and_Network/$OUTFILE-ssh-folders.tar.gz > $OUTROOT/$OUTDIR/Process_and_Network/$OUTFILE-ssh-folders-list.txt
+	find / -xdev -type d -name .ssh -print0 | xargs -0 tar -zcvf $OUTROOT/$OUTDIR/Process_and_Network/$OUTFILE-ssh-folders.tar.gz > $OUTROOT/$OUTDIR/Process_and_Network/$OUTFILE-ssh-folders-list.txt
 
 }
 
@@ -713,8 +757,18 @@ get_packageinfo_Solaris(){ #Production
 
 	echo "      Collecting installed package info..."
 	pkginfo > $OUTROOT/$OUTDIR/System_Info/$OUTFILE-solaris-packages.txt
-	
-}
+	}
+
+#
+# Distro-to-log-path mapping (additive: add new entries without breaking existing)
+#
+declare -A LOG_PATHS
+LOG_PATHS[debian]="/var/log /var/crash"
+LOG_PATHS[rhel]="/var/log /var/crash"
+LOG_PATHS[alpine]="/var/log"
+LOG_PATHS[arch]="/var/log"
+LOG_PATHS[solaris]="/var/log /var/crash /var/adm"
+LOG_PATHS[generic]="/var/log"
 
 #
 # Verify installed pacakge information
@@ -767,7 +821,7 @@ get_startup_files_Solaris(){ #Production
 get_cron_GNU(){ #Production
 
 	# If archive is empty there were no files in var/spool/cron/crontabs directory
-	tar -czvf $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder.tar.gz /var/spool/cron > $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder-list.txt
+	tar -zcvf $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder.tar.gz /var/spool/cron > $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder-list.txt
 	
 	for user in $(grep -v "/nologin\|/sync\|/false" /etc/passwd | cut -f1 -d ':'); 
 	do 
@@ -780,7 +834,7 @@ get_cron_GNU(){ #Production
 get_cron_Solaris(){ #Production
 
 	# If archive is empty there were no files in var/spool/cron/crontabs directory
-	tar -czvf $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder.tar.gz /var/spool/cron > $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder-list.txt
+	tar -zcvf $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder.tar.gz /var/spool/cron > $OUTROOT/$OUTDIR/Persistence/$OUTFILE-cron-folder-list.txt
 	
 	for user in $(grep "/bash" /etc/passwd | cut -f1 -d ':'); 
 	do 
@@ -885,6 +939,8 @@ case $DISTRO_FAMILY in
 			get_netinfo_GNU
 			echo " - Logs..."
 			get_logs_GNU
+			echo " - Journalctl logs..."
+			get_logs_journalctl
 			echo " - System info..."
 			get_systeminfo_GNU
 			echo " - Docker and Virtual Machine info..."
@@ -928,6 +984,8 @@ case $DISTRO_FAMILY in
 			get_netinfo_GNU
 			echo " - Logs..."
 			get_logs_GNU
+			echo " - Journalctl logs..."
+			get_logs_journalctl
 			echo " - System info..."
 			get_systeminfo_GNU
 			echo " - Docker and Virtual Machine info..."
@@ -970,6 +1028,8 @@ case $DISTRO_FAMILY in
 			get_netinfo_Solaris
 			echo " - Logs..."
 			get_logs_Solaris
+			echo " - Journalctl logs..."
+			get_logs_journalctl
 			echo " - System info..."
 			get_systeminfo_Solaris
 			echo " - Docker and Virtual Machine info..."
@@ -1011,6 +1071,8 @@ case $DISTRO_FAMILY in
 			get_netinfo_GNU
 			echo " - Logs..."
 			get_logs_GNU
+			echo " - Journalctl logs..."
+			get_logs_journalctl
 			echo " - System info..."
 			get_systeminfo_GNU
 			echo " - Docker and Virtual Machine info..."
